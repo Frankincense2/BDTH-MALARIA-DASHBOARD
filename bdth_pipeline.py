@@ -34,6 +34,21 @@ def classify_item(text):
     if re.search(SERVICE, s): return 'service', None
     return 'medicine', None
 
+def dosage_form(text, cls=None):
+    s = text.lower()
+    if cls in ('IV_artesunate', 'IM_artemether_arteether') or re.search(INJECTABLE, s): return 'Injection'
+    if re.search(r'\bsup\b|suppos', s): return 'Suppository'
+    if re.search(r'susp|syrup|\bsol\b|\bmls?\b|drops', s): return 'Oral liquid'
+    if re.search(r'soft ?gel|\btabs?\b|tablet|capsule|\bcap\b|forte|dispers|killmal|bg mal', s): return 'Oral solid (tablet/softgel)'
+    return 'Not stated'
+
+COMBO_NAMES = {'ACT_AL': 'AL (oral)', 'ACT_DHA_PQP': 'Art-PQP (oral)', 'IV_artesunate': 'IV artesunate',
+               'IM_artemether_arteether': 'IM artemether/arteether', 'Quinine': 'Quinine', 'SP': 'SP',
+               'Atovaquone_proguanil': 'Atovaquone-proguanil', 'Artesunate_oral_or_other': 'Oral artesunate'}
+def combination_label(classes):
+    s = sorted(set(classes), key=lambda c: list(COMBO_NAMES).index(c) if c in COMBO_NAMES else 99)
+    return ' + '.join(COMBO_NAMES.get(c, c) for c in s) if s else None
+
 def regimen_class(classes):
     s = set(classes)
     if not s: return None
@@ -77,11 +92,12 @@ def prepare(df):
         items = [i.strip() for i in t.split(';') if i.strip()]
         cats = [classify_item(i) for i in items]
         am = [c[1] for c in cats if c[0] == 'antimalarial']
+        forms = [dosage_form(i, c[1]) for i, c in zip(items, cats) if c[0] == 'antimalarial']
         med = [i for i, c in zip(items, cats) if c[0] in ('medicine', 'antimalarial')]
         low = [i.lower() for i in med]
         generic = [bool(re.search(INN_FIRST, x)) for x in low]
         rows.append(dict(
-            am_classes=am, n_medicines=len(med), n_investigations=sum(c[0] == 'investigation' for c in cats),
+            am_classes=am, am_forms=forms, n_medicines=len(med), n_investigations=sum(c[0] == 'investigation' for c in cats),
             n_generic=sum(generic),
             has_antibiotic=any(re.search(ANTIBIOTIC, x) for x in low),
             has_injection=any(re.search(INJECTABLE, x) for x in low),
@@ -91,6 +107,7 @@ def prepare(df):
     g = pd.concat([g, f], axis=1)
     g['has_antimalarial'] = g['am_classes'].map(len) > 0
     g['regimen'] = g['am_classes'].map(regimen_class)
+    g['combination'] = g['am_classes'].map(combination_label)
     g['malaria_dx'] = g['icd'].str.contains(r'B5[0-4]') | g['rem'].str.contains('malaria', case=False)
     g = g[g['malaria_dx'] | g['has_antimalarial']].copy()
     age = (g['dt'] - g['dob']).dt.days / 365.25

@@ -58,6 +58,14 @@ elif page.startswith("2"):
         holder.plotly_chart(px.bar(d, x=title, y="Encounters", title=title), width="stretch")
     yr = g.groupby("year").size().reset_index(name="Encounters")
     b.plotly_chart(px.bar(yr, x="year", y="Encounters", title="Encounters by year"), width="stretch")
+    st.subheader("Clinical characteristics")
+    flags = {"Pregnancy": "pregnancy", "Sickle-cell crisis": "sickle_cell", "Peptic ulcer disease": "pud", "Hypertension": "hypertension",
+             "Respiratory tract infection": "rti", "Gastroenteritis": "gastroenteritis", "Admitted (bed occupancy)": "inpatient",
+             "Malaria parasite smear ordered": "mps", "Full blood count ordered": "fbc"}
+    fl = pd.DataFrame({"Characteristic": list(flags), "% of encounters": [100 * g[c].astype(float).mean() for c in flags.values()]})
+    c1, c2 = st.columns(2)
+    c1.plotly_chart(px.bar(fl, x="% of encounters", y="Characteristic", orientation="h", title="Co-presenting conditions, admission and investigations"), width="stretch")
+    c2.dataframe(fl.assign(**{"% of encounters": fl["% of encounters"].round(1)}), hide_index=True, width="stretch")
 
 elif page.startswith("3"):
     st.header("Prescribing indicators (WHO/INRUD and malaria-specific)")
@@ -72,6 +80,15 @@ elif page.startswith("3"):
     c1.plotly_chart(px.bar(d, x="Regimen class", y="Encounters", title="Antimalarial regimen classes"), width="stretch")
     t = a.groupby(["year", "regimen"]).size().reset_index(name="Encounters")
     c2.plotly_chart(px.line(t, x="year", y="Encounters", color="regimen", markers=True, title="Regimen use by year"), width="stretch")
+    forms = pd.Series([x for l in a["am_forms"] for x in l]).value_counts().reset_index(); forms.columns = ["Dosage form", "Antimalarial items"]
+    forms["%"] = (100 * forms["Antimalarial items"] / forms["Antimalarial items"].sum()).round(1)
+    combo = a["combination"].value_counts().reset_index(); combo.columns = ["Regimen combination", "Encounters"]
+    combo["%"] = (100 * combo["Encounters"] / combo["Encounters"].sum()).round(1)
+    c3, c4 = st.columns(2)
+    c3.plotly_chart(px.bar(forms, x="Dosage form", y="Antimalarial items", title="Dosage forms of antimalarial items"), width="stretch")
+    c3.dataframe(forms, hide_index=True, width="stretch")
+    c4.plotly_chart(px.bar(combo.head(8).iloc[::-1], x="Encounters", y="Regimen combination", orientation="h", title="Most common regimen combinations"), width="stretch")
+    c4.dataframe(combo, hide_index=True, width="stretch")
 
 elif page.startswith("4"):
     st.header("Model performance")
@@ -134,7 +151,10 @@ else:
     buf = io.BytesIO()
     with pd.ExcelWriter(buf, engine="openpyxl") as xw:
         ind.to_excel(xw, sheet_name="Indicators", index=False); metrics.to_excel(xw, sheet_name="Model performance", index=False)
-        perclass.to_excel(xw, sheet_name="Per-class", index=False); imp.to_excel(xw, sheet_name="Predictors", index=False)
+        perclass.to_excel(xw, sheet_name="Per-class", index=False)
+        a_ = g[g["has_antimalarial"]]
+        pd.Series([x for l in a_["am_forms"] for x in l]).value_counts().rename_axis("Dosage form").reset_index(name="Items").to_excel(xw, sheet_name="Dosage forms", index=False)
+        a_["combination"].value_counts().rename_axis("Combination").reset_index(name="Encounters").to_excel(xw, sheet_name="Combinations", index=False); imp.to_excel(xw, sheet_name="Predictors", index=False)
     st.download_button("Download results (Excel)", buf.getvalue(), "BDTH_malaria_prescribing_results.xlsx")
     st.download_button("Download indicators (CSV)", ind.to_csv(index=False), "indicators.csv")
     st.dataframe(ind.assign(Value=ind["Value"].round(1)), hide_index=True)
